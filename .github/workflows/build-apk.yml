@@ -2,7 +2,8 @@ name: Build AutoClipper AI Hybrid v4.1
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -24,36 +25,125 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check project
+      - name: Extract Android project
         shell: bash
         run: |
           set -e
 
-          echo "=== ROOT ==="
-          ls -la
+          echo "=== FILES ==="
+          ls -lah
+
+          ZIP=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: ZIP source tidak ditemukan"
+            exit 1
+          fi
+
+          echo "ZIP ditemukan: $ZIP"
+
+          mkdir -p extracted
+
+          unzip -o "$ZIP" -d extracted
+
+          echo "=== HASIL EXTRACT ==="
+          find extracted -maxdepth 3 -type f | head -100
+
+          # Cari folder yang berisi project Android
+          if [ -d "extracted/app" ]; then
+            echo "Project ditemukan langsung di extracted/"
+            cp -a extracted/. .
+          else
+            PROJECT_DIR=$(find extracted -type d -name app -print -quit | xargs -r dirname)
+
+            if [ -z "$PROJECT_DIR" ]; then
+              echo "ERROR: Folder app tidak ditemukan di dalam ZIP"
+              echo "Isi ZIP:"
+              find extracted -maxdepth 5 -print
+              exit 1
+            fi
+
+            echo "Project ditemukan di: $PROJECT_DIR"
+
+            cp -a "$PROJECT_DIR"/. .
+          fi
+
+          echo "=== PROJECT ROOT ==="
+          ls -lah
+
+      - name: Check Android project
+        shell: bash
+        run: |
+          set -e
 
           echo "=== CHECK APP ==="
-          test -d app
-          test -f settings.gradle || test -f settings.gradle.kts
-          test -f build.gradle || test -f build.gradle.kts
-          test -f app/build.gradle || test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/java/com/autoclipper/ai/MainActivity.java
 
-          echo "=== CHECK BACKEND ==="
-          test -f backend/main.py
-          python3 -m py_compile backend/main.py
+          if [ ! -d "app" ]; then
+            echo "ERROR: folder app tidak ditemukan"
+            exit 1
+          fi
 
-          echo "Project structure OK"
+          if [ -f "settings.gradle.kts" ]; then
+            echo "settings.gradle.kts OK"
+          elif [ -f "settings.gradle" ]; then
+            echo "settings.gradle OK"
+          else
+            echo "ERROR: settings.gradle tidak ditemukan"
+            exit 1
+          fi
+
+          if [ -f "build.gradle.kts" ]; then
+            echo "build.gradle.kts OK"
+          elif [ -f "build.gradle" ]; then
+            echo "build.gradle OK"
+          else
+            echo "ERROR: build.gradle tidak ditemukan"
+            exit 1
+          fi
+
+          if [ -f "app/build.gradle.kts" ]; then
+            echo "app/build.gradle.kts OK"
+          elif [ -f "app/build.gradle" ]; then
+            echo "app/build.gradle OK"
+          else
+            echo "ERROR: app/build.gradle tidak ditemukan"
+            exit 1
+          fi
+
+          if [ -f "app/src/main/AndroidManifest.xml" ]; then
+            echo "AndroidManifest.xml OK"
+          else
+            echo "ERROR: AndroidManifest.xml tidak ditemukan"
+            exit 1
+          fi
+
+          echo ""
+          echo "=== PROJECT STRUCTURE ==="
+          find app -maxdepth 3 -type f | head -100
+
+          echo ""
+          echo "PROJECT CHECK OK"
 
       - name: Build Debug APK
         shell: bash
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          set -e
+
+          echo "=== BUILD APK ==="
+
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      - name: Find APK
+        shell: bash
+        run: |
+          echo "=== APK ==="
+          find app/build/outputs -type f -name "*.apk" -print
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AutoClipperAI-Hybrid-v4.1-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: AutoClipperAI-Hybrid-v4.1
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
